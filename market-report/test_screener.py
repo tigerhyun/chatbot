@@ -94,6 +94,20 @@ def test_trim_continues_on_remaining_qty_min_one():
     assert r.trim_signal and not r.trim_new and r.trim_qty == 1
 
 
+def test_trim_started_before_remembers_past_signal():
+    # 70일 전 매수, 급등 후 횡보 → 오늘 이격도는 낮아도 이미 시작된 것으로 봄
+    closes = _rising(200) + [_rising(200)[-1]] * 25
+    df = frame(closes)
+    h = sc.Holding("000001", "x", df.index[-1] - pd.Timedelta(days=110), 50, 100.0)
+    assert sc.disparity(df, 20) < 120
+    assert sc.trim_started_before(df, h)
+    r = sc.check_holding(df, h, trim_started=True)
+    assert r.trim_signal and r.trim_qty == 5
+    # 매수가 최근이면(60일 안 지남) 시작 전
+    h2 = sc.Holding("000001", "x", df.index[-1] - pd.Timedelta(days=30), 50, 100.0)
+    assert not sc.trim_started_before(df, h2)
+
+
 def test_exit_below_10_week_line():
     df = frame([100.0] * 150 + [80.0])
     h = sc.Holding("000001", "x", df.index[0], 10, 100.0)

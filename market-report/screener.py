@@ -138,6 +138,18 @@ class HoldingCheck:
     notes: list[str] = field(default_factory=list)
 
 
+def trim_started_before(df: pd.DataFrame, h: Holding, *, trim_after_days: int = 60,
+                        trim_disparity: float = 120.0) -> bool:
+    """어제까지 분할매도 시작 조건을 한 번이라도 만족한 적이 있는지 (가격 기록만으로 판단, 따로 저장 불필요)."""
+    c = df["Close"]
+    disp = c / c.rolling(20).mean() * 100
+    mask = ((df.index >= h.buy_date + pd.Timedelta(days=trim_after_days))
+            & (df.index < df.index[-1]) & (disp >= trim_disparity).to_numpy())
+    if not math.isnan(h.avg_price):
+        mask &= (c > h.avg_price).to_numpy()
+    return bool(mask.any())
+
+
 def check_holding(df: pd.DataFrame, h: Holding, trim_started: bool, *,
                   ma_weeks: int = 10, trim_after_days: int = 60,
                   trim_disparity: float = 120.0, trim_ratio: float = 0.10) -> HoldingCheck:
