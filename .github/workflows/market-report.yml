@@ -10,8 +10,6 @@ on:
         description: "휴장일이어도 메일 보내기"
         type: boolean
         default: false
-  push:                       # 임시: 작업 브랜치에서 데이터 접속 시험용 (합치기 전에 지움)
-    branches: [ccr-8bd18c5e-j65gcc]
 
 permissions:
   contents: read
@@ -28,8 +26,8 @@ jobs:
       run:
         working-directory: market-report
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
