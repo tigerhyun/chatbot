@@ -5,6 +5,7 @@ Claude Code로 만들고 고쳐 나가는 개인 프로젝트입니다. `main` �
 | 프로젝트 | 설명 | 위치 |
 | --- | --- | --- |
 | 나의 매매일지 | 원칙 체크리스트로 충동 매수를 막고, 매매를 복기하고, 자산과 목표를 기록하는 웹앱 | [`trading-journal/`](trading-journal/) |
+| 시장 점검 리포트 | 매일 장 마감 후 내 규칙에 맞는 주도주·매수 후보·매도 신호를 HTML 리포트로 정리 (주문은 안 함) | [`market-report/`](market-report/) |
 | 터미널 챗봇 | 터미널에서 Claude와 대화하는 Python 챗봇 | [`chatbot.py`](chatbot.py) |
 
 ## 나의 매매일지
