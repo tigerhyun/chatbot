@@ -12,6 +12,9 @@ import argparse
 import html
 import json
 import math
+import os
+import smtplib
+from email.mime.text import MIMEText
 import sys
 import time
 import webbrowser
@@ -125,36 +128,34 @@ def fetch_index(start: str) -> pd.DataFrame:
 
 # ================================================================ 보유 종목
 def load_holdings() -> list[sc.Holding]:
+    """holdings.csv 파일, 없으면 환경 변수 HOLDINGS_CSV(GitHub 비밀 설정)에서 읽음."""
+    import io
     p = HERE / "holdings.csv"
-    if not p.exists():
+    if p.exists():
+        text = p.read_text(encoding="utf-8-sig")
+    else:
+        text = os.environ.get("HOLDINGS_CSV", "").strip()
+    if not text:
         return []
-    df = pd.read_csv(p, dtype=str, comment="#").dropna(subset=["code", "buy_date", "qty"])
+    if not text.lower().lstrip().startswith(("code", "#")):
+        text = "code,name,buy_date,qty,avg_price\n" + text
+    df = pd.read_csv(io.StringIO(text), dtype=str, comment="#", skipinitialspace=True)
+    df = df.dropna(subset=["code", "buy_date", "qty"])
     out = []
     for _, r in df.iterrows():
+        avg = str(r.get("avg_price") or "").strip()
         out.append(sc.Holding(
             code=r["code"].strip().zfill(6),
-            name=str(r.get("name") or "").strip(),
-            buy_date=pd.Timestamp(r["buy_date"]),
+            name=str(r.get("name") or "").strip() if str(r.get("name")) != "nan" else "",
+            buy_date=pd.Timestamp(r["buy_date"].strip()),
             qty=int(float(r["qty"])),
-            avg_price=float(r["avg_price"]) if str(r.get("avg_price") or "").strip() not in ("", "nan") else math.nan,
+            avg_price=float(avg) if avg not in ("", "nan") else math.nan,
         ))
     return out
 
 
-def load_trim_state() -> dict:
-    p = DATA / "trim_state.json"
-    if p.exists():
-        return json.loads(p.read_text(encoding="utf-8"))
-    return {}
-
-
-def save_trim_state(state: dict) -> None:
-    DATA.mkdir(exist_ok=True)
-    (DATA / "trim_state.json").write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-
-
 # ================================================================ 분석
-def analyze(cfg, listing, sectors, prices, index_df, holdings, trim_state, failed):
+def analyze(cfg, listing, sectors, prices, index_df, holdings, failed):
     mkt = sc.market_status(index_df, cfg["market_ma_days"], cfg["market_slope_days"])
 
     rows = []
@@ -182,26 +183,23 @@ def analyze(cfg, listing, sectors, prices, index_df, holdings, trim_state, faile
     lead = pd.DataFrame(lead_rows)
 
     # 보유 종목
-    checks, new_state = [], {}
+    checks = []
     for h in holdings:
         df = prices.get(h.code)
         if df is None:
             continue
         if not h.name:
             h.name = listing.set_index("Code")["Name"].get(h.code, h.code)
-        prev = trim_state.get(h.code)
-        started = bool(prev) and prev.get("buy_date") == h.buy_date.date().isoformat()
+        started = sc.trim_started_before(df, h, trim_after_days=cfg["trim_after_days"],
+                                         trim_disparity=cfg["trim_disparity"])
         c = sc.check_holding(df, h, started, ma_weeks=cfg["exit_ma_weeks"],
                              trim_after_days=cfg["trim_after_days"],
                              trim_disparity=cfg["trim_disparity"], trim_ratio=cfg["trim_ratio"])
-        if c.trim_signal:
-            new_state[h.code] = prev if started else {
-                "buy_date": h.buy_date.date().isoformat(), "start": str(df.index[-1].date())}
         checks.append(c)
 
     return {
         "market": mkt, "stats": stats, "sectors": top, "leaders": lead,
-        "checks": checks, "trim_state": new_state, "failed": failed,
+        "checks": checks, "failed": failed,
         "universe": len(listing), "loaded": len(prices),
     }
 
@@ -378,11 +376,44 @@ def demo_inputs(cfg):
     return pd.DataFrame(listing), pd.Series(smap), prices, index_df, holdings
 
 
+# ================================================================ 메일
+def send_mail(subject: str, page: str, filename: str) -> None:
+    """Gmail로 보냄. 환경 변수 GMAIL_USER, GMAIL_APP_PASSWORD, (선택) MAIL_TO 필요."""
+    from email.mime.application import MIMEApplication
+    from email.mime.multipart import MIMEMultipart
+    user = os.environ["GMAIL_USER"].strip()
+    pw = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
+    to = os.environ.get("MAIL_TO", "").strip() or user
+    msg = MIMEMultipart("mixed")
+    msg["Subject"], msg["From"], msg["To"] = subject, user, to
+    msg.attach(MIMEText(page, "html", "utf-8"))
+    att = MIMEApplication(page.encode("utf-8"), Name=filename)
+    att["Content-Disposition"] = f'attachment; filename="{filename}"'
+    msg.attach(att)
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
+        s.login(user, pw)
+        s.sendmail(user, [a.strip() for a in to.split(",")], msg.as_string())
+
+
+def subject_line(res: dict) -> str:
+    m, lead = res["market"], res["leaders"]
+    buys = int(lead["broken"].sum()) if not lead.empty else 0
+    new = int((lead["broken"] & lead["new"]).sum()) if not lead.empty else 0
+    sells = sum(1 for c in res["checks"] if c.exit_signal or c.trim_signal)
+    parts = [f"[시장 점검] {m['date'].date()}", "시장 " + ("통과" if m["ok"] else "미통과"),
+             f"돌파 {buys}(신규 {new})"]
+    if res["checks"]:
+        parts.append(f"보유 매도신호 {sells}")
+    return " · ".join(parts)
+
+
 # ================================================================ 실행
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--email", action="store_true", help="리포트를 메일로 보냄 (GitHub Actions용)")
+    ap.add_argument("--force", action="store_true", help="휴장일에도 보냄")
     args = ap.parse_args()
 
     cfg = load_config()
@@ -391,7 +422,7 @@ def main():
 
     if args.demo:
         listing, sectors, prices, index_df, holdings = demo_inputs(cfg)
-        failed, trim_state = [], {}
+        failed = []
     else:
         start = (date.today() - timedelta(days=760)).isoformat()
         print("1/4 종목 목록 받는 중...")
@@ -404,11 +435,8 @@ def main():
         prices, failed = fetch_prices(codes, start)
         print("4/4 코스피 지수 받는 중...")
         index_df = fetch_index(start)
-        trim_state = load_trim_state()
 
-    res = analyze(cfg, listing, sectors, prices, index_df, holdings, trim_state, failed)
-    if not args.demo:
-        save_trim_state(res["trim_state"])
+    res = analyze(cfg, listing, sectors, prices, index_df, holdings, failed)
 
     page = render(res, cfg, demo=args.demo)
     name = "demo.html" if args.demo else f"{res['market']['date'].date()}.html"
@@ -416,7 +444,23 @@ def main():
     out.write_text(page, encoding="utf-8")
     (REPORTS / "latest.html").write_text(page, encoding="utf-8")
     print(f"완료: {out}")
-    if not args.no_open:
+    ci = os.environ.get("GITHUB_ACTIONS") == "true"
+    if ci:   # 공개 저장소라 실행 기록은 누구나 볼 수 있음: 보유 종목 정보는 남기지 않음
+        lead = res["leaders"]
+        print(f"::notice::기준일 {res['market']['date'].date()} · 시장 {'통과' if res['market']['ok'] else '미통과'} · "
+              f"주가 조회 {res['loaded']}/{res['universe'] + len(holdings)} (실패 {len(res['failed'])}) · "
+              f"주도주 {len(lead)} · 돌파 {int(lead['broken'].sum()) if not lead.empty else 0}")
+    if args.email:
+        from zoneinfo import ZoneInfo
+        today_kr = datetime.now(ZoneInfo("Asia/Seoul")).date()
+        if res["market"]["date"].date() != today_kr and not args.force:
+            print(f"오늘({today_kr})은 장이 열리지 않아 메일을 보내지 않습니다.")
+        elif not os.environ.get("GMAIL_USER") or not os.environ.get("GMAIL_APP_PASSWORD"):
+            print("메일 설정(GMAIL_USER, GMAIL_APP_PASSWORD)이 없어 보내지 않았습니다.")
+        else:
+            send_mail(subject_line(res), page, name)
+            print("메일 보냄")
+    if not args.no_open and not ci:
         webbrowser.open(out.as_uri())
 
 

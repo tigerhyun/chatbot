@@ -1,0 +1,45 @@
+name: 시장 점검 리포트
+
+on:
+  schedule:
+    # 평일 16:41 (한국 시간) = 07:41 UTC. GitHub 사정으로 몇십 분 늦게 시작할 수 있음
+    - cron: "41 7 * * 1-5"
+  workflow_dispatch:          # Actions 화면의 "Run workflow" 버튼으로 바로 실행
+    inputs:
+      force:
+        description: "휴장일이어도 메일 보내기"
+        type: boolean
+        default: false
+  push:                       # 임시: 작업 브랜치에서 데이터 접속 시험용 (합치기 전에 지움)
+    branches: [ccr-8bd18c5e-j65gcc]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: market-report
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: market-report/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python test_screener.py
+      - name: 리포트 만들고 메일 보내기
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          HOLDINGS_CSV: ${{ secrets.HOLDINGS_CSV }}
+        run: python report.py --no-open --email ${{ inputs.force && '--force' || '' }}
