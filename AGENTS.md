@@ -29,6 +29,7 @@
 | --- | --- |
 | `trading-journal/index.html` | 매매일지 웹앱 (HTML 파일 하나, 외부 빌드 없음) |
 | `trading-journal/dev/preview.js` | 매매일지를 브라우저로 띄워 문법 확인 + 스크린샷 |
+| `market-report/` | 매일 장 마감 후 매매 규칙(시장 필터·주도주·12개월 고점 돌파·10주선 매도)에 맞는 종목을 찾아 HTML 리포트로 보여 주는 Python 프로그램. 사용자의 Windows 노트북에서 작업 스케줄러로 실행. 주문은 넣지 않음 |
 | `chatbot.py` | 터미널에서 Claude와 대화하는 챗봇 (대화는 `conversations/`에 저장, git 제외) |
 | `docs/WORKLOG.md` | 도구를 바꿔도 이어서 일할 수 있게 남기는 작업 일지 |
 

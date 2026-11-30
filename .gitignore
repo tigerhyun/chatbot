@@ -1,3 +1,9 @@
 # 대화 기록 (개인적인 내용이 담길 수 있어 GitHub에 올리지 않음)
 conversations/
 __pycache__/
+
+# 시장 점검 리포트: 보유 종목·리포트·받은 데이터는 개인 정보라 올리지 않음
+market-report/holdings.csv
+market-report/sector_overrides.csv
+market-report/reports/
+market-report/data/

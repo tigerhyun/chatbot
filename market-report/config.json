@@ -1,0 +1,27 @@
+{
+  "_설명": "숫자만 바꾸면 규칙이 바뀝니다. 이 줄처럼 _로 시작하는 항목은 설명입니다.",
+  "market_ma_days": 120,
+  "market_slope_days": 20,
+  "_market": "코스피가 120일선 위 + 120일선이 20거래일 전보다 높을 때 시장 조건 통과",
+
+  "min_marcap_eok": 2000,
+  "_universe": "시가총액(억 원) 이 값 이상인 코스피·코스닥 보통주만 봅니다. 낮추면 대상이 늘고 오래 걸립니다.",
+
+  "sector_return_days": 63,
+  "top_sectors": 5,
+  "min_sector_members": 3,
+  "leaders_per_sector": 3,
+  "min_avg_amount_eok": 50,
+  "_leaders": "63거래일(약 3개월) 수익률 중앙값 상위 5개 업종, 그 안에서 20일 평균 거래대금 50억 이상 중 수익률 상위 3개",
+
+  "breakout_months": 12,
+  "new_breakout_days": 5,
+  "watch_within_pct": 5,
+  "_buy": "종가가 직전 12개월 월봉 최고가 위면 매수 후보. 5거래일 안에 처음 넘었으면 '신규'. 고점까지 5% 이내면 관찰 목록",
+
+  "exit_ma_weeks": 10,
+  "trim_after_days": 60,
+  "trim_disparity": 120,
+  "trim_ratio": 0.10,
+  "_sell": "10주선 아래면 매도. 보유 60일 이상 + 이익 중 + 20일 이격도 120 이상이면 매일 남은 수량의 10% 분할매도 시작"
+}
